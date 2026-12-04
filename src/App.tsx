@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ChangeEvent } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { ArrowRight, BookOpen, Brain, CalendarDays, ChevronRight, HeartHandshake, Menu, Phone, Palette, Play, ShieldCheck, Sparkles, Star, Users, X } from 'lucide-react'
 import './site.css'
+import './mpesa.css'
 
 const PHONE = ['0725963797', '0734478552', '0741846527']
 const WHATSAPP = 'https://wa.me/254725963797?text=Hello%20Little%20Stars%20Academy%2C%20I%20would%20like%20to%20enquire%20about%20admission.'
@@ -58,9 +59,76 @@ function Check(){return <span className="check">✓</span>}
 
 function SchoolLife(){const items=[['Classroom learning',img.classroom,'Purposeful activities invite children to question, discover and practise new skills.'],['Playground activities',img.play,'Outdoor play supports movement, confidence and friendships.'],['Teachers and children',img.teacher,'Warm guidance helps every child feel seen and supported.'],['Group learning',img.music,'Working together builds communication and cooperation.'],['Arts and creativity',img.art,'Painting and making help children express ideas with imagination.'],['Music and movement',img.music,'Rhythm, dance and song develop joy, coordination and listening.'],['Outdoor activities',img.hero,'Fresh-air exploration encourages curiosity and physical wellbeing.'],['AI and robotics learning',img.robotics,'Simple supervised tools encourage hands-on thinking and teamwork.']];return <><PageHero title="A day full of discovery" eyebrow="School Life" image={img.classroom}/><section className="section"><div className="container life-page-grid">{items.map(([title,image,copy])=><article key={title as string}><img src={image as string} alt={title as string}/><div><h3>{title}</h3><p>{copy}</p></div></article>)}</div></section><Cta/></>}
 
-function Admissions(){return <><PageHero title="January 2027 intake now open" eyebrow="Admissions" image={img.hero}/><section className="section"><div className="container admissions-grid"><div className="admission-copy"><span className="section-kicker">Start a bright journey</span><h2>We would love to welcome your family</h2><p>Choose from Playgroup, Pre-Primary 1 or Pre-Primary 2 and arrange a school visit to experience the Little Stars environment.</p><div className="open-card"><CalendarDays/><div><b>January 2027 intake</b><span>Admissions enquiries are now open</span></div></div><div className="visit-box"><h3>Arrange a school visit</h3><p>Engineer Town, opposite Elite Medical Centre, Kenya</p><a className="text-link" href={WHATSAPP} target="_blank" rel="noreferrer">Enquire about an open day <ChevronRight size={18}/></a></div></div><div><EnquiryForm/></div></div></section></>}
+function MpesaPayment(){
+ const [phone,setPhone]=useState('')
+ const [amount,setAmount]=useState('')
+ const [checkoutId,setCheckoutId]=useState<string|null>(null)
+ const [status,setStatus]=useState('')
+ const [loading,setLoading]=useState(false)
 
-function Gallery(){const [selected,setSelected]=useState<string|null>(null);const photos=[['Classrooms',img.classroom],['Playground',img.play],['Learning activities',img.reading],['Teachers and children',img.teacher],['Creative activities',img.art],['AI and robotics',img.robotics],['School uniform',img.uniform],['Outdoor learning',img.hero],['Music and movement',img.music]];return <><PageHero title="A glimpse of life at Little Stars" eyebrow="Gallery" image={img.art}/><section className="section"><div className="container"><div className="gallery-grid">{photos.map(([category,src])=> <button key={category} onClick={()=>setSelected(src)}><img src={src} alt={`${category} at Little Stars Academy`} loading="lazy"/><span>{category}</span></button>)}</div></div></section>{selected&&<div className="lightbox" role="dialog" aria-modal="true" onClick={()=>setSelected(null)}><button aria-label="Close image" onClick={()=>setSelected(null)}><X/></button><img src={selected} alt="Gallery preview" onClick={e=>e.stopPropagation()}/></div>}</>}
+ useEffect(()=>{
+  if(!checkoutId) return
+  let attempts=0
+  const timer=window.setInterval(async()=>{
+   attempts+=1
+   try{
+    const response=await fetch(`/api/mpesa/status/${encodeURIComponent(checkoutId)}`)
+    const data=await response.json()
+    if(data.status==='successful'){
+     setStatus(`Payment successful${data.receipt ? `. Receipt: ${data.receipt}` : '.'}`)
+     setCheckoutId(null)
+     window.clearInterval(timer)
+    }else if(data.status==='failed'){
+     setStatus(data.message || 'The M-Pesa payment was not completed.')
+     setCheckoutId(null)
+     window.clearInterval(timer)
+    }else if(attempts>=24){
+     setStatus('Payment is still pending. Check your M-Pesa messages and wait for confirmation.')
+     setCheckoutId(null)
+     window.clearInterval(timer)
+    }
+   }catch{
+    if(attempts>=24) setCheckoutId(null)
+   }
+  },5000)
+  return()=>window.clearInterval(timer)
+ },[checkoutId])
+
+ const submit=async(e:FormEvent)=>{
+  e.preventDefault()
+  setLoading(true)
+  setStatus('')
+  try{
+   const response=await fetch('/api/mpesa/stkpush',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,amount,accountReference:'LittleStars'})})
+   const data=await response.json()
+   if(!response.ok) throw new Error(data.message || 'Unable to start payment.')
+   setCheckoutId(data.checkoutRequestId)
+   setStatus(data.message || 'Check your phone and enter your M-Pesa PIN.')
+  }catch(error){
+   setStatus(error instanceof Error ? error.message : 'Unable to start M-Pesa payment.')
+  }finally{setLoading(false)}
+ }
+
+ return <section className="mpesa-card" aria-labelledby="mpesa-title">
+  <span className="mpesa-logo">M-PESA</span>
+  <h3 id="mpesa-title">Pay a school fee deposit</h3>
+  <p>Enter the amount and the M-Pesa number that should receive the payment prompt.</p>
+  <form className="mpesa-form" onSubmit={submit}>
+   <label>Amount (KES)<input required min="1" step="1" type="number" inputMode="numeric" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Enter amount"/></label>
+   <label>M-Pesa phone number<input required type="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="07xx xxx xxx"/></label>
+   <button className="btn mpesa-button" type="submit" disabled={loading||!!checkoutId}>{loading?'Sending prompt...':'Send M-Pesa prompt'}</button>
+  </form>
+  {status&&<div className="mpesa-status" role="status">{status}</div>}
+ </section>
+}
+
+function Admissions(){return <><PageHero title="January 2027 intake now open" eyebrow="Admissions" image={img.hero}/><section className="section"><div className="container admissions-grid"><div className="admission-copy"><span className="section-kicker">Start a bright journey</span><h2>We would love to welcome your family</h2><p>Choose from Playgroup, Pre-Primary 1 or Pre-Primary 2 and arrange a school visit to experience the Little Stars environment.</p><div className="open-card"><CalendarDays/><div><b>January 2027 intake</b><span>Admissions enquiries are now open</span></div></div><div className="visit-box"><h3>Arrange a school visit</h3><p>Engineer Town, opposite Elite Medical Centre, Kenya</p><a className="text-link" href={WHATSAPP} target="_blank" rel="noreferrer">Enquire about an open day <ChevronRight size={18}/></a></div></div><div><EnquiryForm/><MpesaPayment/></div></div></section></>}
+
+function Gallery(){
+ const [selected,setSelected]=useState<string|null>(null)
+ const photos=[['Classrooms',img.classroom],['Playground',img.play],['Learning activities',img.reading],['Teachers and children',img.teacher],['Creative activities',img.art],['AI and robotics',img.robotics],['School uniform',img.uniform],['Outdoor learning',img.hero],['Music and movement',img.music]]
+ return <><PageHero title="A glimpse of life at Little Stars" eyebrow="Gallery" image={img.art}/><section className="section"><div className="container"><div className="gallery-grid">{photos.map(([category,src])=> <button key={category} onClick={()=>setSelected(src)}><img src={src} alt={`${category} at Little Stars Academy`} loading="lazy"/><span>{category}</span></button>)}</div></div></section>{selected&&<div className="lightbox" role="dialog" aria-modal="true" onClick={()=>setSelected(null)}><button aria-label="Close image" onClick={()=>setSelected(null)}><X/></button><img src={selected} alt="Gallery preview" onClick={e=>e.stopPropagation()}/></div>}</>
+}
 
 function Contact(){return <><PageHero title="Let’s talk about your little star" eyebrow="Contact Us" image={img.hero}/><section className="section"><div className="container contact-grid"><div><span className="section-kicker">Get in touch</span><h2>We’re ready to help</h2><div className="contact-cards"><article><strong>Location</strong><p>Engineer Town,<br/>opposite Elite Medical Centre, Kenya</p></article>{PHONE.map(p=><a key={p} href={`tel:+254${p.substring(1)}`}><Phone/> <span><strong>Call us</strong>{p}</span></a>)}<a href={WHATSAPP} target="_blank" rel="noreferrer"><span className="whatsapp-dot">W</span><span><strong>WhatsApp</strong>Start an enquiry</span></a></div><div className="map-placeholder"><b>Map location</b><p>Engineer Town, opposite Elite Medical Centre, Kenya</p><span>Google Maps link to be added with the exact approved location.</span></div></div><div><h3>Send an enquiry</h3><EnquiryForm/></div></div></section></>}
 
